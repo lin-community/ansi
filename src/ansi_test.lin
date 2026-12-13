@@ -1,0 +1,16 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestAnsiStylesAndStrip(t: *testing.Test) {
+	let styled = Bold(Green("ok"))
+	t.Assert(styled.Len() > 2, "styled output should include escape sequences")
+	t.Equal(Strip(styled), "ok")
+	let tc = Rgb(127, 82, 255, "Lin")
+	t.Assert(tc.Contains("38;2;127;82;255m"), "Rgb should emit TrueColor SGR")
+	t.Equal(Strip(tc), "Lin")
+	let mixed = Red("ERR") + ": " + Dim("details") + " " + Cyan("done")
+	t.Equal(Strip(mixed), "ERR: details done")
+	t.Equal(Strip("plain text"), "plain text")
+}

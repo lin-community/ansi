@@ -1,0 +1,52 @@
+//! Zero-dependency ANSI terminal color and text styling helpers for Lin.
+
+fun Csi(code: String) -> String {
+	"\u{1B}[" + code + "m"
+}
+
+/// Wraps `text` with an ANSI SGR sequence `code` and resets with `0`.
+pub fun Style(code: String, text: String) -> String {
+	Csi(code) + text + Csi("0")
+}
+
+pub fun Bold(text: String) -> String { Style("1", text) }
+pub fun Dim(text: String) -> String { Style("2", text) }
+pub fun Italic(text: String) -> String { Style("3", text) }
+pub fun Underline(text: String) -> String { Style("4", text) }
+
+pub fun Black(text: String) -> String { Style("30", text) }
+pub fun Red(text: String) -> String { Style("31", text) }
+pub fun Green(text: String) -> String { Style("32", text) }
+pub fun Yellow(text: String) -> String { Style("33", text) }
+pub fun Blue(text: String) -> String { Style("34", text) }
+pub fun Magenta(text: String) -> String { Style("35", text) }
+pub fun Cyan(text: String) -> String { Style("36", text) }
+pub fun White(text: String) -> String { Style("37", text) }
+pub fun Gray(text: String) -> String { Style("90", text) }
+
+/// Wraps `text` in a 24-bit TrueColor foreground sequence (`38;2;r;g;b`).
+pub fun Rgb(r: I64, g: I64, b: I64, text: String) -> String {
+	Style("38;2;" + I64ToString(r & 255) + ";" + I64ToString(g & 255) + ";" + I64ToString(b & 255), text)
+}
+
+/// Strips ANSI CSI escape sequences (`ESC [ ... final_byte`) from `s`.
+pub fun Strip(s: String) -> String {
+	let sb = StringBuilder.New()
+	var i = 0
+	for i < s.Len() {
+		if s.ByteAt(i) == (27 as U8) && i + 1 < s.Len() && s.ByteAt(i + 1) == b'[' {
+			i += 2
+			for i < s.Len() {
+				let b = s.ByteAt(i)
+				i += 1
+				if b >= (0x40 as U8) && b <= (0x7E as U8) {
+					break
+				}
+			}
+		} else {
+			sb.Append(s.Slice(i, i + 1))
+			i += 1
+		}
+	}
+	sb.Build()
+}
