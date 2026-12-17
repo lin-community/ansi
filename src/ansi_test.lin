@@ -3,7 +3,7 @@
 import std.testing
 
 @Test
-fun TestAnsiStylesAndStrip(t: *testing.Test) {
+fun TestAnsiStylesAndStrip(t: ^testing.Test) {
 	let styled = Bold(Green("ok"))
 	t.Assert(styled.Len() > 2, "styled output should include escape sequences")
 	t.Equal(Strip(styled), "ok")
