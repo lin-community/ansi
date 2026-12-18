@@ -1,6 +1,9 @@
 [package]
 name = "ansi"
-version = "0.1.0"
+version = "0.1.1"
 entry = "src"
+description = "Zero-dependency ANSI terminal colors, 24-bit TrueColor, and escape-sequence stripping."
+description_zh = "零依赖 ANSI 终端颜色、24 位真彩色与转义序列剥离。"
+license = "Apache-2.0"
 
 [dependencies]
