@@ -6,7 +6,7 @@ Zero-dependency ANSI terminal colors, 24-bit TrueColor, and escape-sequence stri
 
 ```toml
 [dependencies]
-"mogud/ansi" = "0.1.0"
+"lin-community/ansi" = "0.1.0"
 ```
 
 ## Usage
