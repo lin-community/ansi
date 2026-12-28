@@ -1,12 +1,16 @@
 //! Zero-dependency ANSI terminal color and text styling helpers for Lin.
 
-fun Csi(code: String) -> String {
-	"\x1B[" + code + "m"
-}
+import core.simd
 
 /// Wraps `text` with an ANSI SGR sequence `code` and resets with `0`.
 pub fun Style(code: String, text: String) -> String {
-	Csi(code) + text + Csi("0")
+	let sb = StringBuilder.WithCapacity(code.Len() + text.Len() + 7)
+	sb.Append("\x1B[")
+	sb.Append(code)
+	sb.AppendByte(b'm')
+	sb.Append(text)
+	sb.Append("\x1B[0m")
+	sb.Build()
 }
 
 pub fun Bold(text: String) -> String {
@@ -63,27 +67,85 @@ pub fun Gray(text: String) -> String {
 
 /// Wraps `text` in a 24-bit TrueColor foreground sequence (`38;2;r;g;b`).
 pub fun Rgb(r: I64, g: I64, b: I64, text: String) -> String {
-	Style("38;2;" + (r & 255).ToString() + ";" + (g & 255).ToString() + ";" + (b & 255).ToString(), text)
+	let sb = StringBuilder.WithCapacity(text.Len() + 26)
+	sb.Append("\x1B[38;2;")
+	sb.AppendI64(r & 255)
+	sb.AppendByte(b';')
+	sb.AppendI64(g & 255)
+	sb.AppendByte(b';')
+	sb.AppendI64(b & 255)
+	sb.AppendByte(b'm')
+	sb.Append(text)
+	sb.Append("\x1B[0m")
+	sb.Build()
 }
 
 /// Strips ANSI CSI escape sequences (`ESC [ ... final_byte`) from `s`.
+/// Uses a zero-allocation `U8x16` fast scan to return plain strings verbatim.
 pub fun Strip(s: String) -> String {
-	let sb = StringBuilder.New()
-	var i = 0
-	for i < s.Len() {
-		if s.ByteAt(i) == 27 as U8 && i + 1 < s.Len() && s.ByteAt(i + 1) == b'[' {
+	let n = s.Len()
+	if n == 0 {
+		return s
+	}
+	let bytes = s.Bytes()
+	var firstEsc: I64 = -1
+	fixed (bytes) {
+		// SAFETY: `bytes` is pinned with length `n`; subtraction check `n - i >= 16` prevents overflow.
+		unsafe {
+			let bp = bytes.AsPtr()
+			let vEsc = simd.U8x16.Splat(27u8)
+			var i: I64 = 0
+			for n - i >= 16 {
+				let mask = simd.U8x16.Load(bp + i).EqMask(vEsc)
+				if mask != 0u32 {
+					var bit: I64 = 0
+					var m = mask
+					for (m & 1u32) == 0u32 {
+						m = m >> 1u32
+						bit += 1
+					}
+					firstEsc = i + bit
+					break
+				}
+				i += 16
+			}
+			if firstEsc < 0 {
+				for i < n {
+					if *(bp + i) == 27u8 {
+						firstEsc = i
+						break
+					}
+					i += 1
+				}
+			}
+		}
+	}
+	if firstEsc < 0 {
+		return s
+	}
+	let sb = StringBuilder.WithCapacity(n)
+	var chunkStart: I64 = 0
+	var i = firstEsc
+	for i < n {
+		if bytes[i] == 27u8 && i + 1 < n && bytes[i + 1] == b'[' {
+			if i > chunkStart {
+				sb.Append(s.Slice(chunkStart, i))
+			}
 			i += 2
-			for i < s.Len() {
-				let b = s.ByteAt(i)
+			for i < n {
+				let b = bytes[i]
 				i += 1
-				if b >= 0x40 as U8 && b <= 0x7E as U8 {
+				if b >= 0x40u8 && b <= 0x7Eu8 {
 					break
 				}
 			}
+			chunkStart = i
 		} else {
-			sb.Append(s.Slice(i, i + 1))
 			i += 1
 		}
+	}
+	if chunkStart < n {
+		sb.Append(s.Slice(chunkStart, n))
 	}
 	sb.Build()
 }

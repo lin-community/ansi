@@ -1,0 +1,56 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+fun BuildPlainText(len: I64) -> String {
+	let sb = StringBuilder.WithCapacity(len)
+	var i: I64 = 0
+	for i < len {
+		sb.Append("The quick brown fox jumps over the lazy dog 12345.\n")
+		i += 51
+	}
+	sb.Build()
+}
+
+fun BuildAnsiText(lines: I64) -> String {
+	let sb = StringBuilder.WithCapacity(lines * 64)
+	var i: I64 = 0
+	for i < lines {
+		sb.Append(Bold(Green("INFO")))
+		sb.Append(" ")
+		sb.Append(Cyan("req_id=42"))
+		sb.Append(" ")
+		sb.Append(Rgb(255, 160, 64, "latency=1.2ms"))
+		sb.Append(" ok\n")
+		i += 1
+	}
+	sb.Build()
+}
+
+@Bench
+fun BenchStripPlain4KB(b: ^testing.Bench) {
+	let text = BuildPlainText(4096)
+	b.SetBytes(text.Len())
+	b.Iter { => b.Keep(Strip(text).Len()) }
+}
+
+@Bench
+fun BenchStripAnsiMixed100Lines(b: ^testing.Bench) {
+	let text = BuildAnsiText(100)
+	b.SetBytes(text.Len())
+	b.Iter { => b.Keep(Strip(text).Len()) }
+}
+
+@Bench
+fun BenchStyleAndRgb100(b: ^testing.Bench) {
+	b.Iter { =>
+		var total: I64 = 0
+		var i: I64 = 0
+		for i < 100 {
+			total += Bold(Red("ERR")).Len()
+			total += Rgb(56, 189, 248, "cyan").Len()
+			i += 1
+		}
+		b.Keep(total)
+	}
+}

@@ -14,3 +14,36 @@ fun TestAnsiStylesAndStrip(t: ^testing.Test) {
 	t.Equal(Strip(mixed), "ERR: details done")
 	t.Equal(Strip("plain text"), "plain text")
 }
+
+@Test
+fun TestStripBoundariesAndTruncated(t: ^testing.Test) {
+	// Plain strings at SIMD boundary lengths: 0, 1, 7, 8, 15, 16, 17, 31, 32, 33
+	let plains = [
+		"",
+		"a",
+		"1234567",
+		"12345678",
+		"123456789012345",
+		"1234567890123456",
+		"12345678901234567",
+		"1234567890123456789012345678901",
+		"12345678901234567890123456789012",
+		"123456789012345678901234567890123",
+	]
+	for s in plains {
+		t.Equal(Strip(s), s)
+	}
+	// ESC placed at lane boundaries 0, 14, 15, 16, 17
+	t.Equal(Strip("\x1B[31mX\x1B[0m"), "X")
+	t.Equal(Strip("12345678901234\x1B[31mX\x1B[0m"), "12345678901234X")
+	t.Equal(Strip("123456789012345\x1B[31mX\x1B[0m"), "123456789012345X")
+	t.Equal(Strip("1234567890123456\x1B[31mX\x1B[0m"), "1234567890123456X")
+	t.Equal(Strip("12345678901234567\x1B[31mX\x1B[0m"), "12345678901234567X")
+	// Bare ESC and truncated CSI sequences
+	t.Equal(Strip("\x1B"), "\x1B")
+	t.Equal(Strip("abc\x1Bdef"), "abc\x1Bdef")
+	t.Equal(Strip("abc\x1B["), "abc")
+	t.Equal(Strip("abc\x1B[31;1"), "abc")
+	t.Equal(Strip("\x1B[1m\x1B[31m\x1B[0m"), "")
+	t.Equal(Strip("a\x1B[38;2;1;2;3mb\x1B[0mc"), "abc")
+}
