@@ -1,7 +1,7 @@
 [package]
 name = "ansi"
-version = "0.1.3"
-lin = ">=0.20.0"
+version = "0.1.4"
+lin = ">=0.22.0-rc.1"
 entry = "src"
 description = "Zero-dependency ANSI terminal colors, 24-bit TrueColor, and escape-sequence stripping."
 description_zh = "零依赖 ANSI 终端颜色、24 位真彩色与转义序列剥离。"

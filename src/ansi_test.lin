@@ -1,5 +1,6 @@
 @file:When(BuildTarget.IS_TEST)
 
+import std.strings
 import std.testing
 
 @Test
@@ -159,4 +160,103 @@ fun TestDisplayWidthPadAndTruncate(t: ^testing.Test) {
 	t.Equal(TruncateWith("hello world", 8, "..."), "hello...")
 	t.Equal(TruncateWith("中文测试", 6, ".."), "中文..")
 	t.Equal(TruncateWith("hi", 8, "..."), "hi")
+}
+
+@Test
+fun TestUnicodeWidthEdgeCasesEmojiCombiningAndMalformedUtf8(t: ^testing.Test) {
+	// Control characters and zero-width characters have width 0.
+	t.Equal(CharWidth(-1), 0)
+	t.Equal(CharWidth(0x00), 0)
+	t.Equal(CharWidth(0x07), 0)
+	t.Equal(CharWidth(0x1F), 0)
+	t.Equal(CharWidth(0x7F), 0)
+	t.Equal(CharWidth(0x9F), 0)
+	t.Equal(CharWidth(0x0300), 0)
+	t.Equal(CharWidth(0x200B), 0)
+	t.Equal(CharWidth(0xFE0F), 0)
+	t.Equal(CharWidth(0xFEFF), 0)
+
+	// Wide East Asian, Hangul Jamo, CJK Ext-B, Fullwidth, and Emoji blocks have width 2.
+	t.Equal(CharWidth(0x1100), 2)
+	t.Equal(CharWidth(0x4E2D), 2)
+	t.Equal(CharWidth(0xAC00), 2)
+	t.Equal(CharWidth(0xFF01), 2)
+	t.Equal(CharWidth(0x1F680), 2)
+	t.Equal(CharWidth(0x20000), 2)
+	t.Equal(DisplayWidth("🚀😀"), 4)
+	t.Equal(DisplayWidth("a​b﻿c"), 3)
+
+	// Malformed UTF-8 bytes (lone continuation, invalid lead, truncated multi-byte) never panic.
+	t.Equal(DisplayWidth("a\x80b"), 3)
+	t.Equal(DisplayWidth("a\xFFb"), 3)
+	t.Equal(DisplayWidth("\xE4\xB8"), 2)
+	t.Equal(DisplayWidth("\xF0\x9F\x9A"), 3)
+}
+
+@Test
+fun TestStripAndWidthAdversarialEscapes(t: ^testing.Test) {
+	// Private-parameter CSI (hide/show cursor), multiple stacked SGR, and OSC-8 ST/BEL.
+	t.Equal(Strip("\x1B[?25lhello\x1B[?25h"), "hello")
+	t.Equal(DisplayWidth("\x1B[?25l中文\x1B[?25h"), 4)
+	t.Equal(Strip("\x1B[1;3;4;38;2;255;0;128mstyled\x1B[0m"), "styled")
+	t.Equal(Strip("\x1B\x1B[31mred\x1B[0m"), "\x1Bred")
+	t.Equal(Strip("\x1B]8;;https://linlang.dev\x1B\\docs\x1B]8;;\x1B\\"), "docs")
+
+	// Hyperlink strips C0/DEL/ESC/BEL injection attempts from URL.
+	let dirtyLink = Hyperlink("https://example.com/\0\x07\x1B]8;;evil\x7F", "Click")
+	t.Assert(!dirtyLink.Contains("\0"))
+	t.Assert(!dirtyLink.Contains("\x07"))
+	t.Assert(!dirtyLink.Contains("\x7F"))
+	t.Equal(Strip(dirtyLink), "Click")
+}
+
+@Test
+fun TestTruncateAndPadUnicodeBoundarySafety(t: ^testing.Test) {
+	t.Equal(Truncate("中文", -5), "")
+	t.Equal(TruncateWith("中文测试", 2, "..."), "..")
+	t.Equal(TruncateWith("hello", 0, "..."), "")
+	t.Equal(Truncate("🚀火箭", 3), "🚀")
+	t.Assert(Truncate("🚀火箭", 3).IsValidUtf8())
+	t.Equal(Truncate("🚀火箭", 2), "🚀")
+	t.Equal(Truncate("🚀火箭", 1), "")
+
+	// PadRight on emoji + ANSI preserves exact terminal width.
+	let padded = PadRight(Bold(Blue("🚀OK")), 8)
+	t.Equal(DisplayWidth(padded), 8)
+	t.Equal(Strip(padded), "🚀OK    ")
+}
+
+@When(BuildTarget.HAS_THREADS)
+@Test
+fun TestConcurrentAnsiHelpersRaceSafe(t: ^testing.Test) {
+	let style = TextStyle.New().Bold().Fg(.Cyan)
+	let tasks: List[Task[Bool]] = []
+	var w: I64 = 0
+	for w < 4 {
+		let wid = w
+		tasks.Push(spawn {
+			var ok = true
+			var i: I64 = 0
+			for i < 50 {
+				let raw = "中文-" + wid.ToString() + "-" + i.ToString()
+				let rendered = style.Render(raw)
+				if Strip(rendered) != raw {
+					ok = false
+				}
+				if DisplayWidth(rendered) != DisplayWidth(raw) {
+					ok = false
+				}
+				let trunc = TruncateWith(rendered, 6, "..")
+				if DisplayWidth(trunc) > 6 {
+					ok = false
+				}
+				i += 1
+			}
+			ok
+		})
+		w += 1
+	}
+	for tk in tasks {
+		t.Assert(tk.Join(), "concurrent ANSI helpers must be race-free")
+	}
 }
