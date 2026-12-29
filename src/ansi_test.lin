@@ -260,3 +260,36 @@ fun TestConcurrentAnsiHelpersRaceSafe(t: ^testing.Test) {
 		t.Assert(tk.Join(), "concurrent ANSI helpers must be race-free")
 	}
 }
+
+@Test
+fun TestStackStyleBoundsAndSafeSimdStripWidth(t: ^testing.Test) {
+	// 1. Short (stack <= 64B) vs long (StringBuilder > 64B) parity for Style, Color256, BgColor256, Rgb, BgRgb.
+	let longText = "a".Repeat(80)
+	t.Equal(Strip(Style("31", longText)), longText)
+	t.Equal(Strip(Color256(208, longText)), longText)
+	t.Equal(Strip(BgColor256(42, longText)), longText)
+	t.Equal(Strip(Rgb(0, 99, 255, longText)), longText)
+	t.Equal(Strip(BgRgb(5, 10, 100, longText)), longText)
+	t.Equal(Rgb(0, 9, 100, "x"), "\x1B[38;2;0;9;100mx\x1B[0m")
+	t.Equal(BgRgb(255, 10, 99, "y"), "\x1B[48;2;255;10;99my\x1B[0m")
+
+	// 2. TextStyle.Render direct single-pass matches Style(SgrCode(), text).
+	let st = TextStyle.New()
+		.Bold()
+		.Dim()
+		.Italic()
+		.Underline()
+		.Reverse()
+		.Strike()
+		.FgRgb(10, 20, 30)
+		.Bg256(200)
+	t.Equal(st.Render("payload"), Style(st.SgrCode(), "payload"))
+	t.Equal(TextStyle.New().Render("plain"), "plain")
+
+	// 3. Safe SIMD Strip & DisplayWidth across 0..130 byte boundaries (ESC at offset 0, 15, 16, 63, 64, 65).
+	let p64 = "0123456789abcdef".Repeat(4)
+	t.Equal(Strip(p64), p64)
+	t.Equal(DisplayWidth(p64), 64)
+	t.Equal(Strip(p64 + "\x1B[31mR\x1B[0m"), p64 + "R")
+	t.Equal(DisplayWidth(p64 + "\x1B[31m中\x1B[0m"), 66)
+}

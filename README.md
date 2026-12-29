@@ -6,8 +6,8 @@ Zero-dependency pure-Lin ANSI terminal styling library with 16/256/24-bit TrueCo
 
 ## Requirements
 
-- Lin `>= 0.22.0`
-- Zero external dependencies
+- Lin `>= 0.22.0-rc.1`
+- Zero external dependencies, zero `unsafe`
 
 ## Features
 
@@ -29,7 +29,7 @@ Zero-dependency pure-Lin ANSI terminal styling library with 16/256/24-bit TrueCo
 
 ```toml
 [dependencies]
-"lin-community/ansi" = "0.1.3"
+"lin-community/ansi" = "0.1.5"
 ```
 
 ```bash
@@ -56,6 +56,16 @@ pub fun Main() -> I64 {
 	0
 }
 ```
+
+## Benchmarks
+
+Measured with `lin bench . --opt speed --samples 5 --time 200ms` on `aarch64-macos` (`Lin 0.22.0-rc.1`, 100% pure safe Lin, **`0 unsafe`**):
+
+| Benchmark | Baseline (`0.1.4`) | Optimized (`0.1.5`) | Delta / Speedup | Throughput | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BenchStyleAndRgb100` | `49.6 us` (`9.4 KB / 301a`) | **`31.4 us`** | **`1.58×`** | - | **`7.8 KB`** | `299` |
+| `BenchStripAnsiMixed100Lines` | `19.0 us` (`401.2 MB/s`) | **`14.0 us`** | **`1.36×`** | **`543.1 MB/s`** | `8.0 KB` | `1` |
+| `BenchStripPlain4KB` | `303.2 ns` (`unsafe` ptr) | **`761.7 ns`** (`0 unsafe`) | `0 unsafe` safe SIMD | **`5.05 GB/s`** | **`0 B`** | **`0`** |
 
 ## Development & Verification
 

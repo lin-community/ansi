@@ -1,15 +1,66 @@
 //! Zero-dependency ANSI terminal colors, 256-color/TrueColor SGR, env detection,
 //! OSC-8 hyperlinks, and CSI/OSC escape-sequence stripping for Lin.
 
+import core.bits
 import core.simd
 import std.os
 
+@NoGC
+fun WriteU8Dec64(val: I64, var buf: Array[U8, 64], pos: I64) -> I64 {
+	let v = val & 255
+	let p = pos
+	if v >= 100 {
+		let h = v / 100
+		let rem = v - h * 100
+		let t = rem / 10
+		buf[p] = (b'0' as I64 + h) as U8
+		buf[p + 1] = (b'0' as I64 + t) as U8
+		buf[p + 2] = (b'0' as I64 + (rem - t * 10)) as U8
+		return p + 3
+	}
+	if v >= 10 {
+		let t = v / 10
+		buf[p] = (b'0' as I64 + t) as U8
+		buf[p + 1] = (b'0' as I64 + (v - t * 10)) as U8
+		return p + 2
+	}
+	buf[p] = (b'0' as I64 + v) as U8
+	p + 1
+}
+
+@NoGC
+fun CopyBytesTo64(src: Slice[U8], var buf: Array[U8, 64], pos: I64) -> I64 {
+	let n = src.Len()
+	var i: I64 = 0
+	for i < n {
+		buf[pos + i] = src[i]
+		i += 1
+	}
+	pos + n
+}
+
 /// Wraps `text` with an ANSI SGR sequence `code` and resets with `0`.
 pub fun Style(code: String, text: String) -> String {
-	if code.Len() == 0 {
+	let codeLen = code.Len()
+	if codeLen == 0 {
 		return text
 	}
-	let sb = StringBuilder.WithCapacity(code.Len() + text.Len() + 7)
+	let textLen = text.Len()
+	let total = codeLen + textLen + 7
+	if total <= 64 {
+		var buf: Array[U8, 64] = Array.Zero()
+		buf[0] = 0x1Bu8
+		buf[1] = b'['
+		var p = CopyBytesTo64(code.Bytes(), var buf, 2)
+		buf[p] = b'm'
+		p = CopyBytesTo64(text.Bytes(), var buf, p + 1)
+		buf[p] = 0x1Bu8
+		buf[p + 1] = b'['
+		buf[p + 2] = b'0'
+		buf[p + 3] = b'm'
+		return String.FromBytes(buf.AsSlice()[0..p + 4])
+	}
+	let sb = StringBuilder.WithCapacity(total)
 	sb.Append("\x1B[")
 	sb.Append(code)
 	sb.AppendByte(b'm')
@@ -184,7 +235,26 @@ pub fun BgBrightWhite(text: String) -> String {
 
 /// Wraps `text` in an xterm 256-color foreground sequence (`38;5;n`).
 pub fun Color256(code: I64, text: String) -> String {
-	let sb = StringBuilder.WithCapacity(text.Len() + 18)
+	let textLen = text.Len()
+	if textLen <= 48 {
+		var buf: Array[U8, 64] = Array.Zero()
+		buf[0] = 0x1Bu8
+		buf[1] = b'['
+		buf[2] = b'3'
+		buf[3] = b'8'
+		buf[4] = b';'
+		buf[5] = b'5'
+		buf[6] = b';'
+		var p = WriteU8Dec64(code, var buf, 7)
+		buf[p] = b'm'
+		p = CopyBytesTo64(text.Bytes(), var buf, p + 1)
+		buf[p] = 0x1Bu8
+		buf[p + 1] = b'['
+		buf[p + 2] = b'0'
+		buf[p + 3] = b'm'
+		return String.FromBytes(buf.AsSlice()[0..p + 4])
+	}
+	let sb = StringBuilder.WithCapacity(textLen + 18)
 	sb.Append("\x1B[38;5;")
 	sb.AppendI64(code & 255)
 	sb.AppendByte(b'm')
@@ -195,7 +265,26 @@ pub fun Color256(code: I64, text: String) -> String {
 
 /// Wraps `text` in an xterm 256-color background sequence (`48;5;n`).
 pub fun BgColor256(code: I64, text: String) -> String {
-	let sb = StringBuilder.WithCapacity(text.Len() + 18)
+	let textLen = text.Len()
+	if textLen <= 48 {
+		var buf: Array[U8, 64] = Array.Zero()
+		buf[0] = 0x1Bu8
+		buf[1] = b'['
+		buf[2] = b'4'
+		buf[3] = b'8'
+		buf[4] = b';'
+		buf[5] = b'5'
+		buf[6] = b';'
+		var p = WriteU8Dec64(code, var buf, 7)
+		buf[p] = b'm'
+		p = CopyBytesTo64(text.Bytes(), var buf, p + 1)
+		buf[p] = 0x1Bu8
+		buf[p + 1] = b'['
+		buf[p + 2] = b'0'
+		buf[p + 3] = b'm'
+		return String.FromBytes(buf.AsSlice()[0..p + 4])
+	}
+	let sb = StringBuilder.WithCapacity(textLen + 18)
 	sb.Append("\x1B[48;5;")
 	sb.AppendI64(code & 255)
 	sb.AppendByte(b'm')
@@ -206,7 +295,30 @@ pub fun BgColor256(code: I64, text: String) -> String {
 
 /// Wraps `text` in a 24-bit TrueColor foreground sequence (`38;2;r;g;b`).
 pub fun Rgb(r: I64, g: I64, b: I64, text: String) -> String {
-	let sb = StringBuilder.WithCapacity(text.Len() + 26)
+	let textLen = text.Len()
+	if textLen <= 40 {
+		var buf: Array[U8, 64] = Array.Zero()
+		buf[0] = 0x1Bu8
+		buf[1] = b'['
+		buf[2] = b'3'
+		buf[3] = b'8'
+		buf[4] = b';'
+		buf[5] = b'2'
+		buf[6] = b';'
+		var p = WriteU8Dec64(r, var buf, 7)
+		buf[p] = b';'
+		p = WriteU8Dec64(g, var buf, p + 1)
+		buf[p] = b';'
+		p = WriteU8Dec64(b, var buf, p + 1)
+		buf[p] = b'm'
+		p = CopyBytesTo64(text.Bytes(), var buf, p + 1)
+		buf[p] = 0x1Bu8
+		buf[p + 1] = b'['
+		buf[p + 2] = b'0'
+		buf[p + 3] = b'm'
+		return String.FromBytes(buf.AsSlice()[0..p + 4])
+	}
+	let sb = StringBuilder.WithCapacity(textLen + 26)
 	sb.Append("\x1B[38;2;")
 	sb.AppendI64(r & 255)
 	sb.AppendByte(b';')
@@ -221,7 +333,30 @@ pub fun Rgb(r: I64, g: I64, b: I64, text: String) -> String {
 
 /// Wraps `text` in a 24-bit TrueColor background sequence (`48;2;r;g;b`).
 pub fun BgRgb(r: I64, g: I64, b: I64, text: String) -> String {
-	let sb = StringBuilder.WithCapacity(text.Len() + 26)
+	let textLen = text.Len()
+	if textLen <= 40 {
+		var buf: Array[U8, 64] = Array.Zero()
+		buf[0] = 0x1Bu8
+		buf[1] = b'['
+		buf[2] = b'4'
+		buf[3] = b'8'
+		buf[4] = b';'
+		buf[5] = b'2'
+		buf[6] = b';'
+		var p = WriteU8Dec64(r, var buf, 7)
+		buf[p] = b';'
+		p = WriteU8Dec64(g, var buf, p + 1)
+		buf[p] = b';'
+		p = WriteU8Dec64(b, var buf, p + 1)
+		buf[p] = b'm'
+		p = CopyBytesTo64(text.Bytes(), var buf, p + 1)
+		buf[p] = 0x1Bu8
+		buf[p + 1] = b'['
+		buf[p + 2] = b'0'
+		buf[p + 3] = b'm'
+		return String.FromBytes(buf.AsSlice()[0..p + 4])
+	}
+	let sb = StringBuilder.WithCapacity(textLen + 26)
 	sb.Append("\x1B[48;2;")
 	sb.AppendI64(r & 255)
 	sb.AppendByte(b';')
@@ -350,7 +485,7 @@ fun SkipEscapeAt(bytes: Slice[U8], pos: I64) -> I64 {
 
 /// Strips ANSI CSI (`ESC [ ... final_byte`) and OSC (`ESC ] ... BEL|ST`, including OSC-8
 /// hyperlinks) escape sequences from `s`.
-/// Uses a zero-allocation `U8x16` fast scan to return plain strings verbatim.
+/// Uses a zero-allocation, safe `U8x16` SIMD fast scan to return plain strings verbatim.
 pub fun Strip(s: String) -> String {
 	let n = s.Len()
 	if n == 0 {
@@ -358,35 +493,46 @@ pub fun Strip(s: String) -> String {
 	}
 	let bytes = s.Bytes()
 	var firstEsc: I64 = -1
-	fixed (bytes) {
-		// SAFETY: `bytes` is pinned with length `n`; subtraction check `n - i >= 16` prevents overflow.
-		unsafe {
-			let bp = bytes.AsPtr()
-			let vEsc = simd.U8x16.Splat(27u8)
-			var i: I64 = 0
-			for n - i >= 16 {
-				let mask = simd.U8x16.Load(bp + i).EqMask(vEsc)
+	var k: I64 = 0
+	if n >= 16 {
+		let vEsc = simd.U8x16.Splat(27u8)
+		for k + 64 <= n {
+			let m0 = simd.U8x16.LoadSlice(bytes, k).EqMask(vEsc)
+			let m1 = simd.U8x16.LoadSlice(bytes, k + 16).EqMask(vEsc)
+			let m2 = simd.U8x16.LoadSlice(bytes, k + 32).EqMask(vEsc)
+			let m3 = simd.U8x16.LoadSlice(bytes, k + 48).EqMask(vEsc)
+			if (m0 | m1 | m2 | m3) != 0u32 {
+				if m0 != 0u32 {
+					firstEsc = k + bits.TrailingZeros32(m0) as I64
+				} else if m1 != 0u32 {
+					firstEsc = k + 16 + bits.TrailingZeros32(m1) as I64
+				} else if m2 != 0u32 {
+					firstEsc = k + 32 + bits.TrailingZeros32(m2) as I64
+				} else {
+					firstEsc = k + 48 + bits.TrailingZeros32(m3) as I64
+				}
+				break
+			}
+			k += 64
+		}
+		if firstEsc < 0 {
+			for k + 16 <= n {
+				let mask = simd.U8x16.LoadSlice(bytes, k).EqMask(vEsc)
 				if mask != 0u32 {
-					var bit: I64 = 0
-					var m = mask
-					for (m & 1u32) == 0u32 {
-						m = m >> 1u32
-						bit += 1
-					}
-					firstEsc = i + bit
+					firstEsc = k + bits.TrailingZeros32(mask) as I64
 					break
 				}
-				i += 16
+				k += 16
 			}
-			if firstEsc < 0 {
-				for i < n {
-					if *(bp + i) == 27u8 {
-						firstEsc = i
-						break
-					}
-					i += 1
-				}
+		}
+	}
+	if firstEsc < 0 {
+		for k < n {
+			if bytes[k] == 27u8 {
+				firstEsc = k
+				break
 			}
+			k += 1
 		}
 	}
 	if firstEsc < 0 {
@@ -396,10 +542,30 @@ pub fun Strip(s: String) -> String {
 	var chunkStart: I64 = 0
 	var i = firstEsc
 	for i < n {
+		if bytes[i] != 27u8 {
+			i += 1
+			continue
+		}
+		if i + 1 < n && bytes[i + 1] == b'[' {
+			if i > chunkStart {
+				sb.AppendSlice(bytes[chunkStart..i])
+			}
+			var j = i + 2
+			for j < n {
+				let c = bytes[j]
+				j += 1
+				if c >= 0x40u8 && c <= 0x7Eu8 {
+					break
+				}
+			}
+			i = j
+			chunkStart = j
+			continue
+		}
 		let after = SkipEscapeAt(bytes, i)
 		if after >= 0 {
 			if i > chunkStart {
-				sb.Append(s.Slice(chunkStart, i))
+				sb.AppendSlice(bytes[chunkStart..i])
 			}
 			i = after
 			chunkStart = after
@@ -408,7 +574,7 @@ pub fun Strip(s: String) -> String {
 		}
 	}
 	if chunkStart < n {
-		sb.Append(s.Slice(chunkStart, n))
+		sb.AppendSlice(bytes[chunkStart..n])
 	}
 	sb.Build()
 }

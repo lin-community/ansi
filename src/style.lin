@@ -232,11 +232,70 @@ def TextStyle {
 		if !self.enabled || text.Len() == 0 {
 			return text
 		}
-		let code = self.SgrCode()
-		if code.Len() == 0 {
+		let hasAttr = self.bold || self.dim || self.italic || self.underline || self.reverse || self.strike ||
+			!IsDefaultColor(self.fg) || !IsDefaultColor(self.bg)
+		if !hasAttr {
 			return text
 		}
-		Style(code, text)
+		let sb = StringBuilder.WithCapacity(text.Len() + 40)
+		sb.Append("\x1B[")
+		var count: I64 = 0
+		if self.bold {
+			sb.AppendByte(b'1')
+			count += 1
+		}
+		if self.dim {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'2')
+			count += 1
+		}
+		if self.italic {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'3')
+			count += 1
+		}
+		if self.underline {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'4')
+			count += 1
+		}
+		if self.reverse {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'7')
+			count += 1
+		}
+		if self.strike {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'9')
+			count += 1
+		}
+		if !IsDefaultColor(self.fg) {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			AppendColorSgr(sb, self.fg, false)
+			count += 1
+		}
+		if !IsDefaultColor(self.bg) {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			AppendColorSgr(sb, self.bg, true)
+		}
+		sb.AppendByte(b'm')
+		sb.Append(text)
+		sb.Append("\x1B[0m")
+		sb.Build()
 	}
 
 	/// Renders `text` only when `ShouldColorize(isTty)` permits terminal colors.

@@ -1,6 +1,6 @@
 [package]
 name = "ansi"
-version = "0.1.4"
+version = "0.1.5"
 lin = ">=0.22.0-rc.1"
 entry = "src"
 description = "Zero-dependency ANSI terminal colors, 24-bit TrueColor, and escape-sequence stripping."

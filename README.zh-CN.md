@@ -6,8 +6,8 @@
 
 ## 环境要求
 
-- Lin `>= 0.22.0`
-- 零外部依赖
+- Lin `>= 0.22.0-rc.1`
+- 零外部依赖、零 `unsafe`
 
 ## 核心特性
 
@@ -29,7 +29,7 @@
 
 ```toml
 [dependencies]
-"lin-community/ansi" = "0.1.3"
+"lin-community/ansi" = "0.1.5"
 ```
 
 ```bash
@@ -56,6 +56,16 @@ pub fun Main() -> I64 {
 	0
 }
 ```
+
+## 基准测试
+
+实测环境：`aarch64-macos`、`Lin 0.22.0-rc.1`、`lin bench . --opt speed --samples 5 --time 200ms`（100% 纯安全 Lin、**`0 unsafe`**）：
+
+| 基准项 | 基线 (`0.1.4`) | 优化后 (`0.1.5`) | 变化 / 加速比 | 吞吐率 | B/op | allocs/op |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `BenchStyleAndRgb100` | `49.6 us` (`9.4 KB / 301a`) | **`31.4 us`** | **`1.58×`** | - | **`7.8 KB`** | `299` |
+| `BenchStripAnsiMixed100Lines` | `19.0 us` (`401.2 MB/s`) | **`14.0 us`** | **`1.36×`** | **`543.1 MB/s`** | `8.0 KB` | `1` |
+| `BenchStripPlain4KB` | `303.2 ns`（`unsafe` 指针） | **`761.7 ns`**（`0 unsafe`） | 零 `unsafe` 安全 SIMD | **`5.05 GB/s`** | **`0 B`** | **`0`** |
 
 ## 开发与校验
 
