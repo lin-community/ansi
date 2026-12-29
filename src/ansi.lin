@@ -1,9 +1,14 @@
-//! Zero-dependency ANSI terminal color and text styling helpers for Lin.
+//! Zero-dependency ANSI terminal colors, 256-color/TrueColor SGR, env detection,
+//! OSC-8 hyperlinks, and CSI/OSC escape-sequence stripping for Lin.
 
 import core.simd
+import std.os
 
 /// Wraps `text` with an ANSI SGR sequence `code` and resets with `0`.
 pub fun Style(code: String, text: String) -> String {
+	if code.Len() == 0 {
+		return text
+	}
 	let sb = StringBuilder.WithCapacity(code.Len() + text.Len() + 7)
 	sb.Append("\x1B[")
 	sb.Append(code)
@@ -13,6 +18,12 @@ pub fun Style(code: String, text: String) -> String {
 	sb.Build()
 }
 
+/// Returns the ANSI reset sequence (`ESC [ 0 m`).
+pub fun Reset() -> String {
+	"\x1B[0m"
+}
+
+// Text attributes
 pub fun Bold(text: String) -> String {
 	Style("1", text)
 }
@@ -29,6 +40,15 @@ pub fun Underline(text: String) -> String {
 	Style("4", text)
 }
 
+pub fun Reverse(text: String) -> String {
+	Style("7", text)
+}
+
+pub fun Strike(text: String) -> String {
+	Style("9", text)
+}
+
+// Standard 16 foreground colors (30-37, 90-97)
 pub fun Black(text: String) -> String {
 	Style("30", text)
 }
@@ -65,6 +85,125 @@ pub fun Gray(text: String) -> String {
 	Style("90", text)
 }
 
+pub fun BrightBlack(text: String) -> String {
+	Style("90", text)
+}
+
+pub fun BrightRed(text: String) -> String {
+	Style("91", text)
+}
+
+pub fun BrightGreen(text: String) -> String {
+	Style("92", text)
+}
+
+pub fun BrightYellow(text: String) -> String {
+	Style("93", text)
+}
+
+pub fun BrightBlue(text: String) -> String {
+	Style("94", text)
+}
+
+pub fun BrightMagenta(text: String) -> String {
+	Style("95", text)
+}
+
+pub fun BrightCyan(text: String) -> String {
+	Style("96", text)
+}
+
+pub fun BrightWhite(text: String) -> String {
+	Style("97", text)
+}
+
+// Standard 16 background colors (40-47, 100-107)
+pub fun BgBlack(text: String) -> String {
+	Style("40", text)
+}
+
+pub fun BgRed(text: String) -> String {
+	Style("41", text)
+}
+
+pub fun BgGreen(text: String) -> String {
+	Style("42", text)
+}
+
+pub fun BgYellow(text: String) -> String {
+	Style("43", text)
+}
+
+pub fun BgBlue(text: String) -> String {
+	Style("44", text)
+}
+
+pub fun BgMagenta(text: String) -> String {
+	Style("45", text)
+}
+
+pub fun BgCyan(text: String) -> String {
+	Style("46", text)
+}
+
+pub fun BgWhite(text: String) -> String {
+	Style("47", text)
+}
+
+pub fun BgGray(text: String) -> String {
+	Style("100", text)
+}
+
+pub fun BgBrightRed(text: String) -> String {
+	Style("101", text)
+}
+
+pub fun BgBrightGreen(text: String) -> String {
+	Style("102", text)
+}
+
+pub fun BgBrightYellow(text: String) -> String {
+	Style("103", text)
+}
+
+pub fun BgBrightBlue(text: String) -> String {
+	Style("104", text)
+}
+
+pub fun BgBrightMagenta(text: String) -> String {
+	Style("105", text)
+}
+
+pub fun BgBrightCyan(text: String) -> String {
+	Style("106", text)
+}
+
+pub fun BgBrightWhite(text: String) -> String {
+	Style("107", text)
+}
+
+/// Wraps `text` in an xterm 256-color foreground sequence (`38;5;n`).
+pub fun Color256(code: I64, text: String) -> String {
+	let sb = StringBuilder.WithCapacity(text.Len() + 18)
+	sb.Append("\x1B[38;5;")
+	sb.AppendI64(code & 255)
+	sb.AppendByte(b'm')
+	sb.Append(text)
+	sb.Append("\x1B[0m")
+	sb.Build()
+}
+
+/// Wraps `text` in an xterm 256-color background sequence (`48;5;n`).
+pub fun BgColor256(code: I64, text: String) -> String {
+	let sb = StringBuilder.WithCapacity(text.Len() + 18)
+	sb.Append("\x1B[48;5;")
+	sb.AppendI64(code & 255)
+	sb.AppendByte(b'm')
+	sb.Append(text)
+	sb.Append("\x1B[0m")
+	sb.Build()
+}
+
 /// Wraps `text` in a 24-bit TrueColor foreground sequence (`38;2;r;g;b`).
 pub fun Rgb(r: I64, g: I64, b: I64, text: String) -> String {
 	let sb = StringBuilder.WithCapacity(text.Len() + 26)
@@ -80,7 +219,137 @@ pub fun Rgb(r: I64, g: I64, b: I64, text: String) -> String {
 	sb.Build()
 }
 
-/// Strips ANSI CSI escape sequences (`ESC [ ... final_byte`) from `s`.
+/// Wraps `text` in a 24-bit TrueColor background sequence (`48;2;r;g;b`).
+pub fun BgRgb(r: I64, g: I64, b: I64, text: String) -> String {
+	let sb = StringBuilder.WithCapacity(text.Len() + 26)
+	sb.Append("\x1B[48;2;")
+	sb.AppendI64(r & 255)
+	sb.AppendByte(b';')
+	sb.AppendI64(g & 255)
+	sb.AppendByte(b';')
+	sb.AppendI64(b & 255)
+	sb.AppendByte(b'm')
+	sb.Append(text)
+	sb.Append("\x1B[0m")
+	sb.Build()
+}
+
+/// Wraps `text` in an OSC-8 terminal hyperlink (`ESC ] 8 ; ; url ESC \ text ESC ] 8 ; ; ESC \`).
+/// Strips ASCII control characters from `url` to prevent escape-sequence injection.
+pub fun Hyperlink(url: String, text: String) -> String {
+	let sb = StringBuilder.WithCapacity(url.Len() + text.Len() + 20)
+	sb.Append("\x1B]8;;")
+	var i: I64 = 0
+	let n = url.Len()
+	for i < n {
+		let b = url.ByteAt(i)
+		if b >= 0x20u8 && b != 0x7Fu8 {
+			sb.AppendByte(b)
+		}
+		i += 1
+	}
+	sb.Append("\x1B\\")
+	sb.Append(text)
+	sb.Append("\x1B]8;;\x1B\\")
+	sb.Build()
+}
+
+/// Pure, deterministic colorization policy evaluation (`NO_COLOR`, `CLICOLOR_FORCE`,
+/// `CLICOLOR`, `TERM=dumb`, and caller-provided `isTty`).
+///
+/// Precedence:
+/// 1. Non-empty `NO_COLOR` disables colors (`false`).
+/// 2. Non-empty, non-`"0"` `CLICOLOR_FORCE` enables colors (`true`).
+/// 3. `TERM == "dumb"` or `CLICOLOR == "0"` disables colors (`false`).
+/// 4. Otherwise returns `isTty`.
+pub fun ShouldColorizeFull(
+	isTty: Bool,
+	noColor: ?String,
+	clicolorForce: ?String,
+	clicolor: ?String,
+	term: ?String,
+) -> Bool {
+	if let .Some(v) = noColor {
+		if v.Len() > 0 {
+			return false
+		}
+	}
+	if let .Some(v) = clicolorForce {
+		if v.Len() > 0 && v != "0" {
+			return true
+		}
+	}
+	if let .Some(v) = clicolor {
+		if v == "0" {
+			return false
+		}
+	}
+	if let .Some(v) = term {
+		if v == "dumb" {
+			return false
+		}
+	}
+	isTty
+}
+
+/// Convenience wrapper for `ShouldColorizeFull` without `CLICOLOR`.
+pub fun ShouldColorizeWith(isTty: Bool, noColor: ?String, clicolorForce: ?String, term: ?String) -> Bool {
+	ShouldColorizeFull(isTty, noColor, clicolorForce, .None, term)
+}
+
+/// Evaluates whether ANSI color sequences should be emitted using live process
+/// environment variables (`NO_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR`, `TERM`) and
+/// the caller-supplied `isTty` flag.
+pub fun ShouldColorize(isTty: Bool) -> Bool {
+	ShouldColorizeFull(
+		isTty,
+		os.LookupEnv("NO_COLOR"),
+		os.LookupEnv("CLICOLOR_FORCE"),
+		os.LookupEnv("CLICOLOR"),
+		os.LookupEnv("TERM"),
+	)
+}
+
+/// Advances past an ANSI CSI (`ESC [`) or OSC (`ESC ]`) sequence starting at `pos`.
+/// Returns the new index right after the sequence, or `-1` if `bytes[pos]` does not start
+/// a recognized CSI/OSC sequence.
+@NoGC
+fun SkipEscapeAt(bytes: Slice[U8], pos: I64) -> I64 {
+	let n = bytes.Len()
+	if pos >= n || bytes[pos] != 27u8 || pos + 1 >= n {
+		return -1
+	}
+	let next = bytes[pos + 1]
+	if next == b'[' {
+		var i = pos + 2
+		for i < n {
+			let b = bytes[i]
+			i += 1
+			if b >= 0x40u8 && b <= 0x7Eu8 {
+				return i
+			}
+		}
+		return n
+	}
+	if next == b']' {
+		var i = pos + 2
+		for i < n {
+			let b = bytes[i]
+			if b == 0x07u8 {
+				return i + 1
+			}
+			if b == 27u8 && i + 1 < n && bytes[i + 1] == b'\\' {
+				return i + 2
+			}
+			i += 1
+		}
+		return n
+	}
+	-1
+}
+
+/// Strips ANSI CSI (`ESC [ ... final_byte`) and OSC (`ESC ] ... BEL|ST`, including OSC-8
+/// hyperlinks) escape sequences from `s`.
 /// Uses a zero-allocation `U8x16` fast scan to return plain strings verbatim.
 pub fun Strip(s: String) -> String {
 	let n = s.Len()
@@ -127,19 +396,13 @@ pub fun Strip(s: String) -> String {
 	var chunkStart: I64 = 0
 	var i = firstEsc
 	for i < n {
-		if bytes[i] == 27u8 && i + 1 < n && bytes[i + 1] == b'[' {
+		let after = SkipEscapeAt(bytes, i)
+		if after >= 0 {
 			if i > chunkStart {
 				sb.Append(s.Slice(chunkStart, i))
 			}
-			i += 2
-			for i < n {
-				let b = bytes[i]
-				i += 1
-				if b >= 0x40u8 && b <= 0x7Eu8 {
-					break
-				}
-			}
-			chunkStart = i
+			i = after
+			chunkStart = after
 		} else {
 			i += 1
 		}

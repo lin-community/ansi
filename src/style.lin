@@ -1,0 +1,249 @@
+//! Chainable terminal style builder (`TextStyle`) and color enum (`AnsiColor`).
+
+/// Foreground or background terminal color specification.
+pub enum AnsiColor {
+	Default
+	Black
+	Red
+	Green
+	Yellow
+	Blue
+	Magenta
+	Cyan
+	White
+	BrightBlack
+	BrightRed
+	BrightGreen
+	BrightYellow
+	BrightBlue
+	BrightMagenta
+	BrightCyan
+	BrightWhite
+	Color256(I64)
+	Rgb(I64, I64, I64)
+}
+
+fun AppendColorSgr(sb: StringBuilder, color: AnsiColor, isBg: Bool) {
+	let base = if isBg { 40 } else { 30 }
+	let brightBase = if isBg { 100 } else { 90 }
+	let extPrefix = if isBg { "48;" } else { "38;" }
+	match color {
+		.Default => {}
+		.Black => sb.AppendI64(base)
+		.Red => sb.AppendI64(base + 1)
+		.Green => sb.AppendI64(base + 2)
+		.Yellow => sb.AppendI64(base + 3)
+		.Blue => sb.AppendI64(base + 4)
+		.Magenta => sb.AppendI64(base + 5)
+		.Cyan => sb.AppendI64(base + 6)
+		.White => sb.AppendI64(base + 7)
+		.BrightBlack => sb.AppendI64(brightBase)
+		.BrightRed => sb.AppendI64(brightBase + 1)
+		.BrightGreen => sb.AppendI64(brightBase + 2)
+		.BrightYellow => sb.AppendI64(brightBase + 3)
+		.BrightBlue => sb.AppendI64(brightBase + 4)
+		.BrightMagenta => sb.AppendI64(brightBase + 5)
+		.BrightCyan => sb.AppendI64(brightBase + 6)
+		.BrightWhite => sb.AppendI64(brightBase + 7)
+		.Color256(n) => {
+			sb.Append(extPrefix)
+			sb.Append("5;")
+			sb.AppendI64(n & 255)
+		}
+		.Rgb(r, g, b) => {
+			sb.Append(extPrefix)
+			sb.Append("2;")
+			sb.AppendI64(r & 255)
+			sb.AppendByte(b';')
+			sb.AppendI64(g & 255)
+			sb.AppendByte(b';')
+			sb.AppendI64(b & 255)
+		}
+	}
+}
+
+fun IsDefaultColor(color: AnsiColor) -> Bool {
+	match color {
+		.Default => true
+		_ => false
+	}
+}
+
+/// Immutable, chainable ANSI SGR style builder.
+pub struct TextStyle {
+	pub bold: Bool
+	pub dim: Bool
+	pub italic: Bool
+	pub underline: Bool
+	pub reverse: Bool
+	pub strike: Bool
+	pub fg: AnsiColor
+	pub bg: AnsiColor
+	pub enabled: Bool
+}
+
+def TextStyle {
+	/// Creates an empty enabled `TextStyle`.
+	pub fun New() -> TextStyle {
+		TextStyle{
+			bold: false
+			dim: false
+			italic: false
+			underline: false
+			reverse: false
+			strike: false
+			fg: .Default
+			bg: .Default
+			enabled: true
+		}
+	}
+
+	pub fun Bold(self) -> TextStyle {
+		var s = self
+		s.bold = true
+		s
+	}
+
+	pub fun Dim(self) -> TextStyle {
+		var s = self
+		s.dim = true
+		s
+	}
+
+	pub fun Italic(self) -> TextStyle {
+		var s = self
+		s.italic = true
+		s
+	}
+
+	pub fun Underline(self) -> TextStyle {
+		var s = self
+		s.underline = true
+		s
+	}
+
+	pub fun Reverse(self) -> TextStyle {
+		var s = self
+		s.reverse = true
+		s
+	}
+
+	pub fun Strike(self) -> TextStyle {
+		var s = self
+		s.strike = true
+		s
+	}
+
+	pub fun Fg(self, color: AnsiColor) -> TextStyle {
+		var s = self
+		s.fg = color
+		s
+	}
+
+	pub fun Bg(self, color: AnsiColor) -> TextStyle {
+		var s = self
+		s.bg = color
+		s
+	}
+
+	pub fun Fg256(self, code: I64) -> TextStyle {
+		self.Fg(.Color256(code))
+	}
+
+	pub fun Bg256(self, code: I64) -> TextStyle {
+		self.Bg(.Color256(code))
+	}
+
+	pub fun FgRgb(self, r: I64, g: I64, b: I64) -> TextStyle {
+		self.Fg(.Rgb(r, g, b))
+	}
+
+	pub fun BgRgb(self, r: I64, g: I64, b: I64) -> TextStyle {
+		self.Bg(.Rgb(r, g, b))
+	}
+
+	pub fun Enabled(self, on: Bool) -> TextStyle {
+		var s = self
+		s.enabled = on
+		s
+	}
+
+	/// Builds the SGR parameter string without `ESC [` or trailing `m` (e.g. `"1;38;2;1;2;3"`).
+	pub fun SgrCode(self) -> String {
+		let sb = StringBuilder.WithCapacity(32)
+		var count: I64 = 0
+		if self.bold {
+			sb.AppendByte(b'1')
+			count += 1
+		}
+		if self.dim {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'2')
+			count += 1
+		}
+		if self.italic {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'3')
+			count += 1
+		}
+		if self.underline {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'4')
+			count += 1
+		}
+		if self.reverse {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'7')
+			count += 1
+		}
+		if self.strike {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			sb.AppendByte(b'9')
+			count += 1
+		}
+		if !IsDefaultColor(self.fg) {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			AppendColorSgr(sb, self.fg, false)
+			count += 1
+		}
+		if !IsDefaultColor(self.bg) {
+			if count > 0 {
+				sb.AppendByte(b';')
+			}
+			AppendColorSgr(sb, self.bg, true)
+		}
+		sb.Build()
+	}
+
+	/// Renders `text` wrapped in a single combined SGR sequence when `enabled` and any attribute is set.
+	pub fun Render(self, text: String) -> String {
+		if !self.enabled || text.Len() == 0 {
+			return text
+		}
+		let code = self.SgrCode()
+		if code.Len() == 0 {
+			return text
+		}
+		Style(code, text)
+	}
+
+	/// Renders `text` only when `ShouldColorize(isTty)` permits terminal colors.
+	pub fun Paint(self, text: String, isTty: Bool) -> String {
+		if !self.enabled || !ShouldColorize(isTty) {
+			return text
+		}
+		self.Render(text)
+	}
+}

@@ -10,13 +10,82 @@ fun TestAnsiStylesAndStrip(t: ^testing.Test) {
 	let tc = Rgb(127, 82, 255, "Lin")
 	t.Assert(tc.Contains("38;2;127;82;255m"), "Rgb should emit TrueColor SGR")
 	t.Equal(Strip(tc), "Lin")
+	let bgTc = BgRgb(10, 20, 30, "bg")
+	t.Assert(bgTc.Contains("48;2;10;20;30m"), "BgRgb should emit TrueColor background SGR")
+	t.Equal(Strip(bgTc), "bg")
+	let c256 = Color256(208, "orange")
+	t.Assert(c256.Contains("38;5;208m"), "Color256 should emit 256-color fg SGR")
+	t.Equal(Strip(c256), "orange")
+	let bg256 = BgColor256(27, "blue")
+	t.Assert(bg256.Contains("48;5;27m"), "BgColor256 should emit 256-color bg SGR")
+	t.Equal(Strip(bg256), "blue")
 	let mixed = Red("ERR") + ": " + Dim("details") + " " + Cyan("done")
 	t.Equal(Strip(mixed), "ERR: details done")
 	t.Equal(Strip("plain text"), "plain text")
 }
 
 @Test
-fun TestStripBoundariesAndTruncated(t: ^testing.Test) {
+fun TestAnsi16ColorsAndAttributes(t: ^testing.Test) {
+	let attrs = [
+		Bold("a"), Dim("a"), Italic("a"), Underline("a"), Reverse("a"), Strike("a"), Black("a"),
+		Red("a"), Green("a"), Yellow("a"), Blue("a"), Magenta("a"), Cyan("a"), White("a"),
+		Gray("a"), BrightBlack("a"), BrightRed("a"), BrightGreen("a"), BrightYellow("a"),
+		BrightBlue("a"), BrightMagenta("a"), BrightCyan("a"), BrightWhite("a"), BgBlack("a"),
+		BgRed("a"), BgGreen("a"), BgYellow("a"), BgBlue("a"), BgMagenta("a"), BgCyan("a"),
+		BgWhite("a"), BgGray("a"), BgBrightRed("a"), BgBrightGreen("a"), BgBrightYellow("a"),
+		BgBrightBlue("a"), BgBrightMagenta("a"), BgBrightCyan("a"), BgBrightWhite("a"),
+	]
+	for s in attrs {
+		t.Equal(Strip(s), "a")
+		t.Assert(s.EndsWith(Reset()), "styled text must end with reset sequence")
+	}
+	t.Equal(Style("", "plain"), "plain")
+	t.Equal(Color256(256 + 42, "x"), Color256(42, "x"))
+}
+
+@Test
+fun TestTextStyleBuilder(t: ^testing.Test) {
+	let st = TextStyle.New().Bold().Underline().Strike().Fg(.BrightCyan).Bg(.Red)
+	t.Equal(st.SgrCode(), "1;4;9;96;41")
+	let rendered = st.Render("hi")
+	t.Equal(rendered, "\x1B[1;4;9;96;41mhi\x1B[0m")
+	t.Equal(Strip(rendered), "hi")
+
+	let disabled = st.Enabled(false)
+	t.Equal(disabled.Render("hi"), "hi")
+	t.Equal(TextStyle.New().Render("hi"), "hi")
+	t.Equal(st.Render(""), "")
+
+	let rgbStyle = TextStyle.New().Dim().Italic().Reverse().FgRgb(1, 2, 3).Bg256(200)
+	t.Equal(rgbStyle.SgrCode(), "2;3;7;38;2;1;2;3;48;5;200")
+	t.Equal(Strip(rgbStyle.Render("rgb")), "rgb")
+
+	// Original style must remain immutable
+	t.Equal(st.dim, false)
+	t.Equal(rgbStyle.bold, false)
+}
+
+@Test
+fun TestShouldColorizePrecedence(t: ^testing.Test) {
+	// NO_COLOR non-empty wins over CLICOLOR_FORCE and TTY
+	t.Equal(ShouldColorizeWith(true, .Some("1"), .Some("1"), .Some("xterm-256color")), false)
+	// Empty NO_COLOR is ignored per no-color.org
+	t.Equal(ShouldColorizeWith(true, .Some(""), .None, .Some("xterm-256color")), true)
+	// CLICOLOR_FORCE enables color even when not a TTY or TERM=dumb
+	t.Equal(ShouldColorizeWith(false, .None, .Some("1"), .Some("dumb")), true)
+	// CLICOLOR_FORCE="0" does not force color
+	t.Equal(ShouldColorizeWith(false, .None, .Some("0"), .Some("xterm")), false)
+	// CLICOLOR="0" disables color when not forced
+	t.Equal(ShouldColorizeFull(true, .None, .None, .Some("0"), .Some("xterm")), false)
+	// TERM=dumb disables color on a TTY when not forced
+	t.Equal(ShouldColorizeWith(true, .None, .None, .Some("dumb")), false)
+	// Fallback to isTty
+	t.Equal(ShouldColorizeWith(true, .None, .None, .Some("xterm-256color")), true)
+	t.Equal(ShouldColorizeWith(false, .None, .None, .Some("xterm-256color")), false)
+}
+
+@Test
+fun TestStripBoundariesOsc8AndTruncated(t: ^testing.Test) {
 	// Plain strings at SIMD boundary lengths: 0, 1, 7, 8, 15, 16, 17, 31, 32, 33
 	let plains = [
 		"",
@@ -39,11 +108,55 @@ fun TestStripBoundariesAndTruncated(t: ^testing.Test) {
 	t.Equal(Strip("123456789012345\x1B[31mX\x1B[0m"), "123456789012345X")
 	t.Equal(Strip("1234567890123456\x1B[31mX\x1B[0m"), "1234567890123456X")
 	t.Equal(Strip("12345678901234567\x1B[31mX\x1B[0m"), "12345678901234567X")
-	// Bare ESC and truncated CSI sequences
+	// OSC-8 hyperlinks (ST and BEL terminators) & URL control-char sanitization
+	let linkSt = Hyperlink("https://linlang.dev", "Lin")
+	t.Equal(Strip(linkSt), "Lin")
+	let linkBel = "\x1B]8;id=42;https://example.com\x07click\x1B]8;;\x07"
+	t.Equal(Strip(linkBel), "click")
+	let injected = Hyperlink("https://a.test\x1B[31m\x07evil", "safe")
+	t.Equal(Strip(injected), "safe")
+	t.Assert(!injected.Contains("\x07"), "Hyperlink must strip BEL from url")
+	t.Assert(!injected.Contains("\x1B[31m"), "Hyperlink must strip ESC sequences from url")
+	// Bare ESC and truncated CSI/OSC sequences
 	t.Equal(Strip("\x1B"), "\x1B")
 	t.Equal(Strip("abc\x1Bdef"), "abc\x1Bdef")
 	t.Equal(Strip("abc\x1B["), "abc")
 	t.Equal(Strip("abc\x1B[31;1"), "abc")
+	t.Equal(Strip("abc\x1B]8;;https://unterminated"), "abc")
 	t.Equal(Strip("\x1B[1m\x1B[31m\x1B[0m"), "")
 	t.Equal(Strip("a\x1B[38;2;1;2;3mb\x1B[0mc"), "abc")
+}
+
+@Test
+fun TestDisplayWidthPadAndTruncate(t: ^testing.Test) {
+	t.Equal(DisplayWidth(""), 0)
+	t.Equal(DisplayWidth("hello"), 5)
+	t.Equal(DisplayWidth("中文"), 4)
+	t.Equal(DisplayWidth("A中B"), 4)
+	t.Equal(DisplayWidth("한글"), 4)
+	t.Equal(DisplayWidth("あいう"), 6)
+	t.Equal(DisplayWidth("Ａ"), 2)
+	// Combining acute accent adds 0 cells
+	t.Equal(DisplayWidth("é"), 1)
+	// ANSI CSI and OSC-8 contribute 0 cells
+	t.Equal(DisplayWidth(Bold(Green("中文OK"))), 6)
+	t.Equal(DisplayWidth(Hyperlink("https://linlang.dev", "你好")), 4)
+
+	// PadRight aligns mixed CJK + ANSI strings
+	let padded = PadRight(Cyan("中文"), 8)
+	t.Equal(DisplayWidth(padded), 8)
+	t.Equal(Strip(padded), "中文    ")
+	t.Equal(PadRight("abcdef", 4), "abcdef")
+
+	// Truncate never splits a wide CJK char or leaks unclosed ANSI
+	t.Equal(Truncate("中文测试", 5), "中文")
+	t.Equal(Truncate("中文测试", 4), "中文")
+	t.Equal(Truncate("中文测试", 1), "")
+	t.Equal(Truncate("hello", 0), "")
+	let truncAnsi = Truncate(Red("中文测试"), 5)
+	t.Equal(Strip(truncAnsi), "中文")
+	t.Assert(truncAnsi.EndsWith(Reset()), "truncated ANSI string must reset SGR")
+	t.Equal(TruncateWith("hello world", 8, "..."), "hello...")
+	t.Equal(TruncateWith("中文测试", 6, ".."), "中文..")
+	t.Equal(TruncateWith("hi", 8, "..."), "hi")
 }

@@ -1,0 +1,176 @@
+//! ANSI-aware UTF-8 East Asian display width, padding, and truncation helpers.
+
+struct Utf8Step {
+	cp: I64
+	len: I64
+}
+
+/// Decodes one UTF-8 scalar value at `bytes[pos]`, returning its codepoint and byte length.
+/// On malformed/truncated sequences, returns `(0xFFFD, 1)`.
+@NoGC
+fun DecodeUtf8At(bytes: Slice[U8], pos: I64) -> Utf8Step {
+	let n = bytes.Len()
+	let b0 = bytes[pos] as I64
+	if b0 < 0x80 {
+		return Utf8Step{ cp: b0; len: 1 }
+	}
+	if (b0 & 0xE0) == 0xC0 && n - pos >= 2 {
+		let b1 = bytes[pos + 1] as I64
+		if (b1 & 0xC0) == 0x80 {
+			let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+			if cp >= 0x80 {
+				return Utf8Step{ cp: cp; len: 2 }
+			}
+		}
+		return Utf8Step{ cp: 0xFFFD; len: 1 }
+	}
+	if (b0 & 0xF0) == 0xE0 && n - pos >= 3 {
+		let b1 = bytes[pos + 1] as I64
+		let b2 = bytes[pos + 2] as I64
+		if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 {
+			let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+			if cp >= 0x800 && !(cp >= 0xD800 && cp <= 0xDFFF) {
+				return Utf8Step{ cp: cp; len: 3 }
+			}
+		}
+		return Utf8Step{ cp: 0xFFFD; len: 1 }
+	}
+	if (b0 & 0xF8) == 0xF0 && n - pos >= 4 {
+		let b1 = bytes[pos + 1] as I64
+		let b2 = bytes[pos + 2] as I64
+		let b3 = bytes[pos + 3] as I64
+		if (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 {
+			let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F)
+			if cp >= 0x10000 && cp <= 0x10FFFF {
+				return Utf8Step{ cp: cp; len: 4 }
+			}
+		}
+		return Utf8Step{ cp: 0xFFFD; len: 1 }
+	}
+	Utf8Step{ cp: 0xFFFD; len: 1 }
+}
+
+/// Returns the approximate terminal cell width (`0`, `1`, or `2`) of Unicode codepoint `cp`.
+/// Handles control characters, combining marks, zero-width format chars, CJK/Hangul wide chars,
+/// fullwidth forms, and common emoji blocks.
+@NoGC
+pub fun CharWidth(cp: I64) -> I64 {
+	if cp < 0 || cp == 0 {
+		return 0
+	}
+	if cp < 0x20 || (cp >= 0x7F && cp < 0xA0) {
+		return 0
+	}
+	// Combining marks & zero-width / variation selectors
+	if (cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) ||
+			(cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x200B && cp <= 0x200F) ||
+			(cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F) ||
+			(cp >= 0x20D0 && cp <= 0x20FF) || (cp >= 0xFE00 && cp <= 0xFE0F) ||
+			(cp >= 0xFE20 && cp <= 0xFE2F) || cp == 0xFEFF {
+		return 0
+	}
+	// East Asian Wide / Fullwidth & common emoji blocks
+	if (cp >= 0x1100 && cp <= 0x115F) || cp == 0x2329 || cp == 0x232A ||
+			(cp >= 0x2E80 && cp <= 0xA4CF && cp != 0x303F) || (cp >= 0xAC00 && cp <= 0xD7A3) ||
+			(cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE10 && cp <= 0xFE19) ||
+			(cp >= 0xFE30 && cp <= 0xFE6F) || (cp >= 0xFF00 && cp <= 0xFF60) ||
+			(cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x1F300 && cp <= 0x1F64F) ||
+			(cp >= 0x1F680 && cp <= 0x1F6FF) || (cp >= 0x1F900 && cp <= 0x1F9FF) ||
+			(cp >= 0x1FA70 && cp <= 0x1FAFF) || (cp >= 0x20000 && cp <= 0x2FFFD) ||
+			(cp >= 0x30000 && cp <= 0x3FFFD) {
+		return 2
+	}
+	1
+}
+
+/// Computes the terminal display width of `s`, ignoring ANSI CSI and OSC escape sequences.
+@NoGC
+pub fun DisplayWidth(s: String) -> I64 {
+	let bytes = s.Bytes()
+	let n = bytes.Len()
+	var i: I64 = 0
+	var width: I64 = 0
+	for i < n {
+		let after = SkipEscapeAt(bytes, i)
+		if after >= 0 {
+			i = after
+		} else {
+			let dec = DecodeUtf8At(bytes, i)
+			width += CharWidth(dec.cp)
+			i += dec.len
+		}
+	}
+	width
+}
+
+/// Pads `s` on the right with ASCII spaces until its ANSI-stripped `DisplayWidth` reaches `targetWidth`.
+pub fun PadRight(s: String, targetWidth: I64) -> String {
+	let w = DisplayWidth(s)
+	if w >= targetWidth {
+		return s
+	}
+	let pad = targetWidth - w
+	let sb = StringBuilder.WithCapacity(s.Len() + pad)
+	sb.Append(s)
+	var i: I64 = 0
+	for i < pad {
+		sb.AppendByte(b' ')
+		i += 1
+	}
+	sb.Build()
+}
+
+/// Truncates `s` to at most `maxWidth` terminal cells, preserving ANSI escape sequences
+/// and never splitting UTF-8 codepoints or wide CJK characters. Appends a reset sequence
+/// if ANSI styling was emitted before truncation.
+pub fun Truncate(s: String, maxWidth: I64) -> String {
+	if maxWidth <= 0 {
+		return ""
+	}
+	if DisplayWidth(s) <= maxWidth {
+		return s
+	}
+	let bytes = s.Bytes()
+	let n = bytes.Len()
+	let sb = StringBuilder.WithCapacity(s.Len() + 4)
+	var i: I64 = 0
+	var width: I64 = 0
+	var sawAnsi = false
+	for i < n {
+		let after = SkipEscapeAt(bytes, i)
+		if after >= 0 {
+			sb.Append(s.Slice(i, after))
+			sawAnsi = true
+			i = after
+		} else {
+			let dec = DecodeUtf8At(bytes, i)
+			let cw = CharWidth(dec.cp)
+			if width + cw > maxWidth {
+				break
+			}
+			sb.Append(s.Slice(i, i + dec.len))
+			width += cw
+			i += dec.len
+		}
+	}
+	if sawAnsi {
+		sb.Append("\x1B[0m")
+	}
+	sb.Build()
+}
+
+/// Truncates `s` to at most `maxWidth` terminal cells, appending `ellipsis` when truncated.
+pub fun TruncateWith(s: String, maxWidth: I64, ellipsis: String) -> String {
+	if maxWidth <= 0 {
+		return ""
+	}
+	if DisplayWidth(s) <= maxWidth {
+		return s
+	}
+	let ellW = DisplayWidth(ellipsis)
+	if ellW >= maxWidth {
+		return Truncate(ellipsis, maxWidth)
+	}
+	let head = Truncate(s, maxWidth - ellW)
+	head + ellipsis
+}
