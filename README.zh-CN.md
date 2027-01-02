@@ -6,7 +6,7 @@
 
 ## 环境要求
 
-- Lin `>= 0.22.0-rc.1`
+- Lin `>= 0.22.0`
 - 零外部依赖、零 `unsafe`
 
 ## 核心特性
@@ -29,7 +29,7 @@
 
 ```toml
 [dependencies]
-"lin-community/ansi" = "0.1.5"
+"lin-community/ansi" = "0.1.7"
 ```
 
 ```bash

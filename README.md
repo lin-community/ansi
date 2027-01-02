@@ -6,7 +6,7 @@ Zero-dependency pure-Lin ANSI terminal styling library with 16/256/24-bit TrueCo
 
 ## Requirements
 
-- Lin `>= 0.22.0-rc.1`
+- Lin `>= 0.22.0`
 - Zero external dependencies, zero `unsafe`
 
 ## Features
@@ -29,7 +29,7 @@ Zero-dependency pure-Lin ANSI terminal styling library with 16/256/24-bit TrueCo
 
 ```toml
 [dependencies]
-"lin-community/ansi" = "0.1.5"
+"lin-community/ansi" = "0.1.7"
 ```
 
 ```bash
